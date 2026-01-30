@@ -1,0 +1,40 @@
+{
+  "contract_id": "not-a-uuid",
+  "name": "order.process",
+  "version": "1",
+  "publisher": "acme.payments",
+  "criticality": "NON_TRIVIAL",
+  "inputs": {
+    "input_schema": { "type": "object" },
+    "required_context": [],
+    "size_limits": { "max_bytes": 10, "max_depth": 1 },
+    "allowed_content_types": ["application/json"]
+  },
+  "outputs": {
+    "output_schema": { "type": "object" },
+    "output_semantics": {
+      "status_field": "status",
+      "classifications": { "success": ["ok"], "retryable_error": [], "terminal_error": [] }
+    },
+    "max_output_bytes": 100
+  },
+  "timeout_ms": 1000,
+  "retry_policy": {
+    "max_attempts": 1,
+    "backoff": { "type": "constant", "base_ms": 0, "max_ms": 0 },
+    "retry_on": ["TIMEOUT"],
+    "jitter": { "enabled": false, "min_ms": 0, "max_ms": 0 }
+  },
+  "idempotency": {
+    "idempotency_key_required": true,
+    "idempotency_window_ms": 60000,
+    "dedupe_behavior": "return_cached_result"
+  },
+  "transport": "http+json",
+  "auth": { "auth_required": "token" },
+  "observability": {
+    "event_emission": true,
+    "event_store": "local_file",
+    "trace_requirements": { "required_context_keys": ["trace_id"] }
+  }
+}

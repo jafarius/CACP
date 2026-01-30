@@ -1,0 +1,166 @@
+{
+  "contract_id": "11111111-2222-4333-8444-555555555555",
+  "name": "order.process",
+  "version": "1.0.0",
+  "publisher": "acme.payments",
+  "compatibility_policy": "backward",
+  "criticality": "NON_TRIVIAL",
+  "inputs": {
+    "input_schema": {
+      "type": "object",
+      "required": ["order_id", "amount", "currency"],
+      "properties": {
+        "order_id": { "type": "string" },
+        "amount": { "type": "number", "minimum": 0 },
+        "currency": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "required_context": ["trace_id", "span_id", "parent_span_id", "user_id"],
+    "size_limits": { "max_bytes": 4096, "max_depth": 6 },
+    "allowed_content_types": ["application/json"]
+  },
+  "outputs": {
+    "output_schema": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "string" },
+        "data": { "type": "object" },
+        "error": { "type": "object" },
+        "partial_work": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "output_semantics": {
+      "status_field": "status",
+      "classifications": {
+        "success": ["success"],
+        "retryable_error": ["retryable_error"],
+        "terminal_error": ["terminal_error"]
+      },
+      "required_fields": ["status"],
+      "field_constraints": [
+        { "field": "status", "one_of": ["success", "retryable_error", "terminal_error"] }
+      ],
+      "conditional_requirements": [
+        {
+          "if": { "field": "status", "equals": "success" },
+          "then_require": ["data"]
+        },
+        {
+          "if": { "field": "status", "equals": "retryable_error" },
+          "then_require": ["error"]
+        },
+        {
+          "if": { "field": "status", "equals": "terminal_error" },
+          "then_require": ["error"]
+        }
+      ]
+    },
+    "max_output_bytes": 4096
+  },
+  "timeout_ms": 1500,
+  "retry_policy": {
+    "max_attempts": 2,
+    "backoff": { "type": "constant", "base_ms": 100, "max_ms": 100 },
+    "retry_on": ["TIMEOUT", "UNAVAILABLE", "RETRYABLE_STATUS", "HTTP_5XX"],
+    "jitter": { "enabled": false, "min_ms": 0, "max_ms": 0 }
+  },
+  "idempotency": {
+    "idempotency_key_required": true,
+    "idempotency_window_ms": 60000,
+    "dedupe_behavior": "return_cached_result"
+  },
+  "compensation": {
+    "compensation_required": true,
+    "compensation_triggers": [
+      "TIMEOUT_VIOLATION",
+      "OUTPUT_SCHEMA_VIOLATION",
+      "SEMANTIC_VIOLATION",
+      "UNAVAILABLE_VIOLATION",
+      "PARTIAL_WORK_VIOLATION"
+    ],
+    "compensation_actions": [
+      {
+        "action_id": "notify-ops",
+        "action_type": "NOTIFY",
+        "target": "http://localhost:4010/compensate/notify",
+        "input": {
+          "message": "CACP violation {{invocation_id}} for {{contract_name}}"
+        },
+        "input_schema": {
+          "type": "object",
+          "required": ["message"],
+          "properties": { "message": { "type": "string" } }
+        },
+        "timeout_ms": 2000,
+        "retry_policy": {
+          "max_attempts": 2,
+          "backoff": { "type": "constant", "base_ms": 200, "max_ms": 200 },
+          "retry_on": ["TIMEOUT", "UNAVAILABLE", "HTTP_5XX"],
+          "jitter": { "enabled": false, "min_ms": 0, "max_ms": 0 }
+        },
+        "idempotency": { "required": true, "key_template": "notify-{{invocation_id}}" },
+        "success_condition": { "type": "http_status", "http_status_in": [200, 202] },
+        "failure_escalation": {
+          "action_type": "ESCALATE",
+          "target": "http://localhost:4010/compensate/notify",
+          "input": { "message": "Escalation for {{invocation_id}}" },
+          "input_schema": {
+            "type": "object",
+            "required": ["message"],
+            "properties": { "message": { "type": "string" } }
+          }
+        }
+      },
+      {
+        "action_id": "fallback-agent",
+        "action_type": "FALLBACK_AGENT_CALL",
+        "target": "http://localhost:4010/compensate/fallback",
+        "input": {
+          "order_id": "{{request_payload.order_id}}",
+          "trace_id": "{{context.trace_id}}"
+        },
+        "input_schema": {
+          "type": "object",
+          "required": ["order_id", "trace_id"],
+          "properties": {
+            "order_id": { "type": "string" },
+            "trace_id": { "type": "string" }
+          }
+        },
+        "timeout_ms": 2000,
+        "retry_policy": {
+          "max_attempts": 2,
+          "backoff": { "type": "constant", "base_ms": 200, "max_ms": 200 },
+          "retry_on": ["TIMEOUT", "UNAVAILABLE", "HTTP_5XX"],
+          "jitter": { "enabled": false, "min_ms": 0, "max_ms": 0 }
+        },
+        "idempotency": { "required": true, "key_template": "fallback-{{invocation_id}}" },
+        "success_condition": { "type": "http_status", "http_status_in": [200] },
+        "failure_escalation": {
+          "action_type": "ESCALATE",
+          "target": "http://localhost:4010/compensate/notify",
+          "input": { "message": "Fallback escalation {{invocation_id}}" },
+          "input_schema": {
+            "type": "object",
+            "required": ["message"],
+            "properties": { "message": { "type": "string" } }
+          }
+        }
+      }
+    ],
+    "compensation_deadline_ms": 600000,
+    "compensation_audit_level": "required"
+  },
+  "transport": "http+json",
+  "auth": { "auth_required": "token", "token_header": "authorization" },
+  "caller_identity_propagation": { "required_headers": ["authorization"], "required_claims": [] },
+  "observability": {
+    "event_emission": true,
+    "event_store": "local_file",
+    "trace_requirements": { "required_context_keys": ["trace_id", "span_id", "parent_span_id"] }
+  },
+  "allowed_callees": ["mock-callee"]
+}

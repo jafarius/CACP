@@ -1,0 +1,10 @@
+[project]
+name = "cacp-sdk"
+version = "0.1.0"
+description = "CACP Python SDK"
+requires-python = ">=3.9"
+dependencies = ["requests>=2.31.0"]
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"

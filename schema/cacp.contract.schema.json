@@ -1,0 +1,352 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CACP Contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_id",
+    "name",
+    "version",
+    "publisher",
+    "criticality",
+    "inputs",
+    "outputs",
+    "timeout_ms",
+    "retry_policy",
+    "idempotency",
+    "compensation",
+    "transport",
+    "auth",
+    "observability"
+  ],
+  "properties": {
+    "contract_id": { "type": "string", "format": "uuid" },
+    "name": { "type": "string", "minLength": 1, "pattern": "^[a-zA-Z0-9_.-]+$" },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+    },
+    "publisher": { "type": "string", "minLength": 1 },
+    "valid_from": { "type": "string", "format": "date-time" },
+    "valid_to": { "type": "string", "format": "date-time" },
+    "compatibility_policy": { "type": "string", "enum": ["backward", "forward", "strict"] },
+    "criticality": { "type": "string", "enum": ["TRIVIAL", "NON_TRIVIAL", "FINANCIAL", "SAFETY", "POLICY"] },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input_schema", "required_context", "size_limits", "allowed_content_types"],
+      "properties": {
+        "input_schema": { "$ref": "#/definitions/jsonSchema" },
+        "required_context": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "size_limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_bytes", "max_depth"],
+          "properties": {
+            "max_bytes": { "type": "integer", "minimum": 1 },
+            "max_depth": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "allowed_content_types": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1
+        }
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["output_schema", "output_semantics", "max_output_bytes"],
+      "properties": {
+        "output_schema": { "$ref": "#/definitions/jsonSchema" },
+        "output_semantics": { "$ref": "#/definitions/outputSemantics" },
+        "max_output_bytes": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "timeout_ms": { "type": "integer", "minimum": 1 },
+    "retry_policy": { "$ref": "#/definitions/retryPolicy" },
+    "hedging_policy": { "$ref": "#/definitions/hedgingPolicy" },
+    "idempotency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["idempotency_key_required", "idempotency_window_ms", "dedupe_behavior"],
+      "properties": {
+        "idempotency_key_required": { "type": "boolean" },
+        "idempotency_window_ms": { "type": "integer", "minimum": 1 },
+        "dedupe_behavior": { "type": "string", "enum": ["reject", "return_cached_result"] }
+      }
+    },
+    "compensation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "compensation_required",
+        "compensation_triggers",
+        "compensation_actions",
+        "compensation_deadline_ms",
+        "compensation_audit_level"
+      ],
+      "properties": {
+        "compensation_required": { "type": "boolean" },
+        "compensation_triggers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "TIMEOUT_VIOLATION",
+              "OUTPUT_SCHEMA_VIOLATION",
+              "SEMANTIC_VIOLATION",
+              "UNAVAILABLE_VIOLATION",
+              "PARTIAL_WORK_VIOLATION",
+              "SLA_VIOLATION"
+            ]
+          },
+          "minItems": 1
+        },
+        "compensation_actions": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/compensationAction" },
+          "minItems": 1
+        },
+        "compensation_deadline_ms": { "type": "integer", "minimum": 1 },
+        "compensation_audit_level": { "type": "string", "enum": ["minimal", "required"] },
+        "irreversible_allowed": { "type": "boolean" },
+        "irreversible_justification": { "type": "string" },
+        "irreversible_escalation_actions": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/compensationAction" }
+        }
+      }
+    },
+    "transport": { "type": "string", "enum": ["http+json"] },
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["auth_required"],
+      "properties": {
+        "auth_required": { "type": "string", "enum": ["none", "basic", "token"] },
+        "token_header": { "type": "string" }
+      }
+    },
+    "caller_identity_propagation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "required_headers": { "type": "array", "items": { "type": "string" } },
+        "required_claims": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "observability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_emission", "event_store", "trace_requirements"],
+      "properties": {
+        "event_emission": { "type": "boolean" },
+        "event_store": { "type": "string", "enum": ["local_file", "external"] },
+        "trace_requirements": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["required_context_keys"],
+          "properties": {
+            "required_context_keys": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "minItems": 1
+            }
+          }
+        }
+      }
+    },
+    "allowed_callees": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "definitions": {
+    "jsonSchema": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "retryPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_attempts", "backoff", "retry_on", "jitter"],
+      "properties": {
+        "max_attempts": { "type": "integer", "minimum": 1 },
+        "backoff": { "$ref": "#/definitions/backoff" },
+        "retry_on": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "TIMEOUT",
+              "UNAVAILABLE",
+              "RETRYABLE_STATUS",
+              "HTTP_5XX",
+              "HTTP_429",
+              "OUTPUT_SCHEMA_VIOLATION",
+              "SEMANTIC_VIOLATION"
+            ]
+          },
+          "minItems": 1
+        },
+        "jitter": { "$ref": "#/definitions/jitter" }
+      }
+    },
+    "backoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "base_ms", "max_ms"],
+      "properties": {
+        "type": { "type": "string", "enum": ["constant", "exponential"] },
+        "base_ms": { "type": "integer", "minimum": 0 },
+        "max_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "jitter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "min_ms", "max_ms"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "min_ms": { "type": "integer", "minimum": 0 },
+        "max_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "hedgingPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "hedge_after_ms", "max_hedges"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "hedge_after_ms": { "type": "integer", "minimum": 0 },
+        "max_hedges": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "outputSemantics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status_field", "classifications"],
+      "properties": {
+        "status_field": { "type": "string", "minLength": 1 },
+        "classifications": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["success", "retryable_error", "terminal_error"],
+          "properties": {
+            "success": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+            "retryable_error": { "type": "array", "items": { "type": "string" } },
+            "terminal_error": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "required_fields": { "type": "array", "items": { "type": "string" } },
+        "field_constraints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field"],
+            "properties": {
+              "field": { "type": "string" },
+              "one_of": { "type": "array", "items": { "type": "string" } },
+              "regex": { "type": "string" }
+            }
+          }
+        },
+        "conditional_requirements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["if", "then_require"],
+            "properties": {
+              "if": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["field", "equals"],
+                "properties": {
+                  "field": { "type": "string" },
+                  "equals": {}
+                }
+              },
+              "then_require": { "type": "array", "items": { "type": "string" } },
+              "then_forbid": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "compensationAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action_id",
+        "action_type",
+        "target",
+        "input",
+        "input_schema",
+        "timeout_ms",
+        "retry_policy",
+        "idempotency",
+        "success_condition",
+        "failure_escalation"
+      ],
+      "properties": {
+        "action_id": { "type": "string", "minLength": 1 },
+        "action_type": {
+          "type": "string",
+          "enum": [
+            "REFUND",
+            "ROLLBACK",
+            "CANCEL_JOB",
+            "NOTIFY",
+            "ESCALATE",
+            "FALLBACK_AGENT_CALL",
+            "CUSTOM"
+          ]
+        },
+        "target": { "type": "string", "minLength": 1 },
+        "input": { "type": "object" },
+        "input_schema": { "$ref": "#/definitions/jsonSchema" },
+        "timeout_ms": { "type": "integer", "minimum": 1 },
+        "retry_policy": { "$ref": "#/definitions/retryPolicy" },
+        "idempotency": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["required", "key_template"],
+          "properties": {
+            "required": { "type": "boolean" },
+            "key_template": { "type": "string", "minLength": 1 }
+          }
+        },
+        "success_condition": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "type": "string", "enum": ["http_status", "json_field_equals"] },
+            "http_status_in": { "type": "array", "items": { "type": "integer" } },
+            "json_field": { "type": "string" },
+            "equals": {}
+          }
+        },
+        "failure_escalation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action_type", "target"],
+          "properties": {
+            "action_type": { "type": "string" },
+            "target": { "type": "string" },
+            "input": { "type": "object" },
+            "input_schema": { "$ref": "#/definitions/jsonSchema" }
+          }
+        }
+      }
+    }
+  }
+}
